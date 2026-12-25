@@ -1,25 +1,42 @@
 name: ai-review-run
-# pull_request_target runs the trusted code on main. Never check out the PR head here.
+# Runs trusted code from main. Never check out or run the PR head here.
 on:
   pull_request_target:
     types: [opened, synchronize, reopened, ready_for_review]
-permissions:
-  contents: read
-  pull-requests: write
-  statuses: write
+permissions: {}
 concurrency:
   group: review-${{ github.event.pull_request.number }}
   cancel-in-progress: true
+env:
+  PR_NUMBER: ${{ github.event.pull_request.number }}
+  HEAD_SHA: ${{ github.event.pull_request.head.sha }}
 jobs:
-  review:
+  analyze:
     if: contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions: {contents: read, pull-requests: read}
+    outputs:
+      findings: ${{ steps.review.outputs.findings }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: {persist-credentials: false}
-      - run: python3 -m agent.review
+      - id: review
+        run: python3 -m agent.review
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          ANTHROPIC_MODEL: ${{ vars.ANTHROPIC_MODEL }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
+  publish:
+    needs: analyze
+    if: always() && needs.analyze.result != 'skipped' && needs.analyze.result != 'cancelled'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {contents: read, pull-requests: write, statuses: write}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: {persist-credentials: false}
+      - run: python3 -m agent.publish
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          FINDINGS: ${{ needs.analyze.outputs.findings }}

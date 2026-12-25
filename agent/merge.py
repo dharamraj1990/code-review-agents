@@ -5,6 +5,7 @@ import re
 from agent.github import GitHub
 
 PROTECTED = re.compile(r"^(\.github/|agent/|tests/test_agent\.py$|CODEOWNERS$)")
+BOT = "github-actions[bot]"
 
 
 def blockers(gh, number, sha):
@@ -18,7 +19,9 @@ def blockers(gh, number, sha):
         out.append("head moved since you reviewed it")
     if pr["changed_files"] > 100:
         out.append("too many files")
-    for f in gh.call("GET", f"/pulls/{number}/files?per_page=100"):
+    if pr.get("mergeable") is False:
+        out.append("merge conflict")
+    for f in gh.pages(f"/pulls/{number}/files"):
         for name in (f["filename"], f.get("previous_filename", "")):
             if PROTECTED.search(name):
                 out.append(f"protected path: {name}")
@@ -27,8 +30,8 @@ def blockers(gh, number, sha):
         out.append("tests have not passed")
     # Statuses are returned newest first.
     statuses = gh.call("GET", f"/commits/{sha}/statuses?per_page=100")
-    ai = next((s["state"] for s in statuses if s["context"] == "ai-review"), None)
-    if ai != "success":
+    ai = next((s for s in statuses if s["context"] == "ai-review"), None)
+    if not ai or ai["state"] != "success" or ai["creator"]["login"] != BOT:
         out.append("AI review has not passed")
     return out
 

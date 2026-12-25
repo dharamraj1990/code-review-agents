@@ -1,18 +1,22 @@
 # code-review-agents
 
-AI code review with a human-controlled merge, on GitHub Actions.
+AI code review with an owner-controlled merge on GitHub Actions.
 
-Flow: PR -> `ci` (tests, no secrets) + `ai-review` (reads the diff only) -> owner runs `merge`.
+    PR -> ci (secret scan, lint, tests)
+       -> analyze (model key, read-only) -> publish (write, no model key)
+       -> owner reviews -> merge (rules only, no AI)
 
 ## Setup
-1. Settings > Secrets and variables > Actions: add secret `ANTHROPIC_API_KEY` (optional variable `ANTHROPIC_MODEL`).
-2. Settings > Branches: protect `main`, require a PR and the checks `test` and `ai-review`.
-3. Open a PR. When both checks pass, review it, then run Actions > merge with the PR number and the full head SHA you reviewed.
+1. Actions secret `OPENAI_API_KEY`; optional variable `OPENAI_MODEL` (default `gpt-6-luna`).
+2. Ruleset on `main`: require a PR, require checks `test` and `ai-review`, block force pushes.
+3. Settings > Advanced Security: enable secret scanning, push protection and CodeQL default setup.
+4. Set a spend limit on the OpenAI project.
 
-## Test locally
-    python -m unittest discover -s tests -v
+## Operate
+- Merge: Actions > merge, with the PR number and the full head SHA you reviewed.
+- Blockers and majors fail the review. Minor findings do not.
+- `agent/`, `.github/` and `tests/test_agent.py` changes are merged by hand.
+- Kill switch: disable the `ai-review-run` and `merge` workflows, then revoke the key.
 
-## Limits
-- The AI can block a merge but cannot perform one. Only the repository owner can.
-- PRs that touch protected paths, are too large or contain binaries must be merged by hand.
-- Any workflow with `statuses: write` could set `ai-review`, so review workflow changes carefully.
+## Local checks
+    python3 -m agent.secrets_scan && python3 -m unittest discover -s tests -v
